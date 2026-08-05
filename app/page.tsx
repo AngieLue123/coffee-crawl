@@ -1,69 +1,172 @@
-import Image from "next/image";
+"use client";
+
+import { useState } from "react";
+import CrawlMap from "@/components/CrawlMap";
+import ItineraryCard from "@/components/ItineraryCard";
+import type { CrawlItinerary } from "@/lib/types";
+
+const SUGGESTIONS = [
+  "Russian Hill",
+  "Mission Bay",
+  "Hayes Valley",
+  "North Beach",
+  "the Mission",
+];
 
 export default function Home() {
+  const [neighborhood, setNeighborhood] = useState("");
+  const [stopCount, setStopCount] = useState(3);
+  const [itinerary, setItinerary] = useState<CrawlItinerary | null>(null);
+  const [activeStopId, setActiveStopId] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function planCrawl(area: string) {
+    if (!area.trim() || loading) return;
+
+    setLoading(true);
+    setError(null);
+    setItinerary(null);
+    setActiveStopId(null);
+
+    try {
+      const res = await fetch("/api/crawl", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ neighborhood: area, stopCount }),
+      });
+
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error ?? "Something went wrong.");
+
+      setItinerary(data as CrawlItinerary);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Something went wrong.");
+    } finally {
+      setLoading(false);
+    }
+  }
+
   return (
-    <div className="flex flex-col flex-1 items-center justify-center bg-zinc-50 font-sans dark:bg-black">
-      <main className="flex flex-1 w-full max-w-3xl flex-col items-center justify-between py-32 px-16 bg-white dark:bg-black sm:items-start">
-        <Image
-          className="dark:invert h-5 w-[100px]"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={100}
-          height={20}
-          priority
+    // w-full is required: <body> is a flex column, and a flex item with auto
+    // side margins shrinks to fit its content instead of filling the row.
+    <main className="mx-auto w-full min-h-screen max-w-7xl px-6 py-10">
+      <header className="mb-8">
+        <h1 className="text-3xl font-semibold tracking-tight text-stone-900 dark:text-stone-100">
+          Coffee Crawl Planner
+        </h1>
+        <p className="mt-2 text-stone-600 dark:text-stone-400">
+          Tell us where you&rsquo;re starting in San Francisco and we&rsquo;ll
+          build a walkable specialty coffee route.
+        </p>
+      </header>
+
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          planCrawl(neighborhood);
+        }}
+        className="mb-4 flex flex-wrap items-center gap-3"
+      >
+        <input
+          value={neighborhood}
+          onChange={(e) => setNeighborhood(e.target.value)}
+          placeholder="Starting area, e.g. Russian Hill"
+          className="min-w-64 flex-1 rounded-xl border border-stone-300 bg-white px-4 py-3 text-stone-900 outline-none placeholder:text-stone-400 focus:border-amber-700 dark:border-stone-700 dark:bg-stone-900 dark:text-stone-100"
         />
-        <div className="flex flex-col items-center gap-6 text-center sm:items-start sm:text-left">
-          <h1 className="max-w-xs text-3xl font-semibold leading-10 tracking-tight text-black dark:text-zinc-50">
-            To get started, edit the{" "}
-            <code className="rounded bg-black/[.06] px-1.5 py-0.5 font-mono text-[0.9em] dark:bg-white/[.08]">
-              page.tsx
-            </code>{" "}
-            file.
-          </h1>
-          <p className="max-w-md text-lg leading-8 text-zinc-600 dark:text-zinc-400">
-            Looking for a starting point or more instructions? Head over to{" "}
-            <a
-              href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Templates
-            </a>{" "}
-            or the{" "}
-            <a
-              href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Learning
-            </a>{" "}
-            center.
-          </p>
-        </div>
-        <div className="flex flex-col gap-4 text-base font-medium sm:flex-row">
-          <a
-            className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-foreground px-5 text-background transition-colors hover:bg-[#383838] dark:hover:bg-[#ccc] md:w-[158px]"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
+
+        <label className="flex items-center gap-2 text-sm text-stone-600 dark:text-stone-400">
+          Stops
+          <select
+            value={stopCount}
+            onChange={(e) => setStopCount(Number(e.target.value))}
+            className="rounded-xl border border-stone-300 bg-white px-3 py-3 text-stone-900 dark:border-stone-700 dark:bg-stone-900 dark:text-stone-100"
           >
-            <Image
-              className="dark:invert h-[14px] w-4"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={16}
-              height={14}
-            />
-            Deploy Now
-          </a>
-          <a
-            className="flex h-12 w-full items-center justify-center rounded-full border border-solid border-black/[.08] px-5 transition-colors hover:border-transparent hover:bg-black/[.04] dark:border-white/[.145] dark:hover:bg-[#1a1a1a] md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
+            {[2, 3, 4, 5].map((n) => (
+              <option key={n} value={n}>
+                {n}
+              </option>
+            ))}
+          </select>
+        </label>
+
+        <button
+          type="submit"
+          disabled={loading || !neighborhood.trim()}
+          className="rounded-xl bg-amber-700 px-6 py-3 font-medium text-amber-50 transition hover:bg-amber-800 disabled:cursor-not-allowed disabled:opacity-50"
+        >
+          {loading ? "Brewing…" : "Plan my crawl"}
+        </button>
+      </form>
+
+      <div className="mb-8 flex flex-wrap gap-2">
+        {SUGGESTIONS.map((s) => (
+          <button
+            key={s}
+            type="button"
+            onClick={() => {
+              setNeighborhood(s);
+              planCrawl(s);
+            }}
+            disabled={loading}
+            className="rounded-full border border-stone-300 px-3 py-1 text-sm text-stone-600 transition hover:border-amber-700 hover:text-amber-800 disabled:opacity-50 dark:border-stone-700 dark:text-stone-400"
           >
-            Documentation
-          </a>
+            {s}
+          </button>
+        ))}
+      </div>
+
+      {error && (
+        <div className="mb-6 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800 dark:border-red-900 dark:bg-red-950/40 dark:text-red-300">
+          {error}
         </div>
-      </main>
-    </div>
+      )}
+
+      <div className="grid gap-6 lg:grid-cols-[minmax(0,420px)_1fr]">
+        <section className="order-2 lg:order-1">
+          {loading && (
+            <p className="text-sm text-stone-500 dark:text-stone-400">
+              Finding roasters and routing the walk&hellip;
+            </p>
+          )}
+
+          {itinerary && (
+            <>
+              <div className="mb-5">
+                <h2 className="text-xl font-semibold text-stone-900 dark:text-stone-100">
+                  {itinerary.title}
+                </h2>
+                <p className="mt-2 text-sm leading-relaxed text-stone-600 dark:text-stone-400">
+                  {itinerary.intro}
+                </p>
+                <p className="mt-2 text-xs text-stone-500 dark:text-stone-500">
+                  {itinerary.stops.length} stops · {itinerary.totalWalkMinutes}{" "}
+                  min total walking
+                </p>
+              </div>
+
+              {itinerary.stops.map((stop, i) => (
+                <ItineraryCard
+                  key={stop.placeId}
+                  stop={stop}
+                  index={i}
+                  isActive={activeStopId === stop.placeId}
+                  onSelect={() => setActiveStopId(stop.placeId)}
+                />
+              ))}
+            </>
+          )}
+        </section>
+
+        <section className="order-1 h-[420px] lg:sticky lg:top-6 lg:order-2 lg:h-[calc(100vh-6rem)]">
+          <CrawlMap
+            stops={itinerary?.stops ?? []}
+            polyline={itinerary?.polyline}
+            activeStopId={activeStopId}
+            onSelectStop={setActiveStopId}
+          />
+        </section>
+      </div>
+    </main>
   );
 }
