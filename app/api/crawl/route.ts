@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import Anthropic from "@anthropic-ai/sdk";
 import { searchCoffeeShops } from "@/lib/places";
 import { walkingRoute } from "@/lib/routes";
 import { curateCrawl } from "@/lib/curate";
@@ -94,8 +95,32 @@ export async function POST(request: Request) {
     return NextResponse.json(itinerary);
   } catch (error) {
     console.error("Crawl planning failed:", error);
-    const message =
+
+    // Claude was overloaded or rate-limited even after the SDK's retries.
+    // That is worth telling the user apart from a real failure, since trying
+    // again shortly usually works.
+    if (error instanceof Anthropic.APIError) {
+      const status = error.status ?? 0;
+      if (status === 429 || status >= 500) {
+        return NextResponse.json(
+          { error: "Claude is busy right now. Wait a moment and try again." },
+          { status: 503 },
+        );
+      }
+    }
+
+    // Upstream errors can carry API keys and raw provider payloads, so only
+    // echo them back while developing.
+    const detail =
       error instanceof Error ? error.message : "Failed to plan the crawl.";
-    return NextResponse.json({ error: message }, { status: 500 });
+    return NextResponse.json(
+      {
+        error:
+          process.env.NODE_ENV === "production"
+            ? "Could not plan a crawl right now. Please try again."
+            : detail,
+      },
+      { status: 500 },
+    );
   }
 }

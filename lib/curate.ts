@@ -1,7 +1,9 @@
 import Anthropic from "@anthropic-ai/sdk";
 import type { CoffeeCandidate } from "./types";
 
-const anthropic = new Anthropic();
+// Overload (529) and rate-limit (429) responses are common enough on a
+// user-facing request that the SDK's default of 2 retries isn't enough.
+const anthropic = new Anthropic({ maxRetries: 5 });
 
 export interface CuratedStop {
   placeId: string;
@@ -48,6 +50,16 @@ Every claim must come from the candidate data you were given. Do not invent drin
 
 Write with specifics, not adjectives. Each blurb is one or two sentences on what makes the stop worth the walk. orderSuggestion names one drink and stays under about ten words. nerdNotes is for details a coffee obsessive would want — roast profile, brew methods, single-origin or rotating offerings — drawn only from the reviews; use an empty string when the data doesn't support one.`;
 
+const PRIMARY_MODEL = "claude-opus-5";
+const FALLBACK_MODEL = "claude-sonnet-5";
+
+/** Overloaded or rate-limited — the same request may well succeed elsewhere. */
+function isCapacityError(error: unknown): boolean {
+  if (!(error instanceof Anthropic.APIError)) return false;
+  const status = error.status ?? 0;
+  return status === 429 || status >= 500;
+}
+
 export async function curateCrawl(
   candidates: CoffeeCandidate[],
   neighborhood: string,
@@ -65,20 +77,17 @@ export async function curateCrawl(
     reviews: c.reviewSnippets,
   }));
 
-  const response = await anthropic.beta.messages.create({
-    model: "claude-opus-5",
+  const request = {
     max_tokens: 8000,
-    betas: ["server-side-fallback-2026-07-01"],
-    fallbacks: "default",
-    thinking: { type: "adaptive" },
+    thinking: { type: "adaptive" as const },
     output_config: {
-      effort: "low",
-      format: { type: "json_schema", schema: CRAWL_SCHEMA },
+      effort: "low" as const,
+      format: { type: "json_schema" as const, schema: CRAWL_SCHEMA },
     },
     system: SYSTEM,
     messages: [
       {
-        role: "user",
+        role: "user" as const,
         content: `Plan a ${stopCount}-stop coffee crawl starting in ${neighborhood}, ${city}.
 
 Choose exactly ${stopCount} stops from these candidates and return them in walking order. Use each candidate's placeId verbatim.
@@ -86,7 +95,32 @@ Choose exactly ${stopCount} stops from these candidates and return them in walki
 ${JSON.stringify(catalog, null, 2)}`,
       },
     ],
-  });
+  };
+
+  // `fallbacks` covers policy refusals, not capacity. Opus can be overloaded
+  // outright, so fall back to Sonnet rather than failing the request.
+  let response;
+  try {
+    // Server-side refusal fallback is Opus-only, so it rides on the primary
+    // request only — sending it to Sonnet is rejected outright.
+    response = await anthropic.beta.messages.create({
+      ...request,
+      model: PRIMARY_MODEL,
+      betas: ["server-side-fallback-2026-07-01"],
+      fallbacks: "default",
+    });
+  } catch (error) {
+    if (!isCapacityError(error)) throw error;
+    const status =
+      error instanceof Anthropic.APIError ? error.status : "unknown";
+    console.warn(
+      `${PRIMARY_MODEL} unavailable (${status}); retrying on ${FALLBACK_MODEL}`,
+    );
+    response = await anthropic.beta.messages.create({
+      ...request,
+      model: FALLBACK_MODEL,
+    });
+  }
 
   if (response.stop_reason === "refusal") {
     throw new Error("The itinerary request was declined by the model.");
