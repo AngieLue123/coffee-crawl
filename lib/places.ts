@@ -1,4 +1,5 @@
-import type { CoffeeCandidate } from "./types";
+import { googleMapsPost } from "./googleApi";
+import type { CoffeeCandidate, PlaceDetails } from "./types";
 
 const PLACES_SEARCH_URL = "https://places.googleapis.com/v1/places:searchText";
 
@@ -39,28 +40,15 @@ export async function searchCoffeeShops(
   neighborhood: string,
   city: string,
 ): Promise<CoffeeCandidate[]> {
-  const apiKey = process.env.GOOGLE_MAPS_SERVER_KEY;
-  if (!apiKey) throw new Error("GOOGLE_MAPS_SERVER_KEY is not set");
-
-  const res = await fetch(PLACES_SEARCH_URL, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      "X-Goog-Api-Key": apiKey,
-      "X-Goog-FieldMask": FIELD_MASK,
-    },
-    body: JSON.stringify({
+  const data = await googleMapsPost<PlacesTextSearchResponse>(
+    PLACES_SEARCH_URL,
+    FIELD_MASK,
+    {
       textQuery: `specialty coffee roaster or cafe in ${neighborhood}, ${city}`,
       pageSize: 15,
-    }),
-  });
-
-  if (!res.ok) {
-    const body = await res.text();
-    throw new Error(`Places text search failed (${res.status}): ${body}`);
-  }
-
-  const data = (await res.json()) as PlacesTextSearchResponse;
+    },
+    "Places text search",
+  );
 
   return (data.places ?? [])
     .filter((p) => p.location && p.displayName)
@@ -84,4 +72,31 @@ export async function searchCoffeeShops(
         .slice(0, 4),
       googleMapsUri: p.googleMapsUri,
     }));
+}
+
+/** Narrows a candidate down to the place fields an itinerary stop exposes. */
+export function placeDetails({
+  placeId,
+  name,
+  address,
+  lat,
+  lng,
+  rating,
+  ratingCount,
+  priceLevel,
+  hours,
+  googleMapsUri,
+}: PlaceDetails): PlaceDetails {
+  return {
+    placeId,
+    name,
+    address,
+    lat,
+    lng,
+    rating,
+    ratingCount,
+    priceLevel,
+    hours,
+    googleMapsUri,
+  };
 }
