@@ -1,4 +1,5 @@
-export interface CoffeeCandidate {
+/** Place fields carried from Google Places through to the rendered stop. */
+export interface PlaceDetails {
   placeId: string;
   name: string;
   address: string;
@@ -7,24 +8,17 @@ export interface CoffeeCandidate {
   rating?: number;
   ratingCount?: number;
   priceLevel?: string;
-  openNow?: boolean;
   hours?: string[];
-  editorialSummary?: string;
-  reviewSnippets: string[];
   googleMapsUri?: string;
 }
 
-export interface ItineraryStop {
-  placeId: string;
-  name: string;
-  address: string;
-  lat: number;
-  lng: number;
-  rating?: number;
-  ratingCount?: number;
-  priceLevel?: string;
-  hours?: string[];
-  googleMapsUri?: string;
+export interface CoffeeCandidate extends PlaceDetails {
+  openNow?: boolean;
+  editorialSummary?: string;
+  reviewSnippets: string[];
+}
+
+export interface ItineraryStop extends PlaceDetails {
   blurb: string;
   orderSuggestion: string;
   nerdNotes?: string;

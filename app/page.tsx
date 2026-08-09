@@ -13,6 +13,9 @@ const SUGGESTIONS = [
   "the Mission",
 ];
 
+const FIELD_CLASSES =
+  "rounded-xl border border-stone-300 bg-white py-3 text-stone-900 dark:border-stone-700 dark:bg-stone-900 dark:text-stone-100";
+
 export default function Home() {
   const [neighborhood, setNeighborhood] = useState("");
   const [stopCount, setStopCount] = useState(3);
@@ -72,7 +75,7 @@ export default function Home() {
           value={neighborhood}
           onChange={(e) => setNeighborhood(e.target.value)}
           placeholder="Starting area, e.g. Russian Hill"
-          className="min-w-64 flex-1 rounded-xl border border-stone-300 bg-white px-4 py-3 text-stone-900 outline-none placeholder:text-stone-400 focus:border-amber-700 dark:border-stone-700 dark:bg-stone-900 dark:text-stone-100"
+          className={`${FIELD_CLASSES} min-w-64 flex-1 px-4 outline-none placeholder:text-stone-400 focus:border-amber-700`}
         />
 
         <label className="flex items-center gap-2 text-sm text-stone-600 dark:text-stone-400">
@@ -80,7 +83,7 @@ export default function Home() {
           <select
             value={stopCount}
             onChange={(e) => setStopCount(Number(e.target.value))}
-            className="rounded-xl border border-stone-300 bg-white px-3 py-3 text-stone-900 dark:border-stone-700 dark:bg-stone-900 dark:text-stone-100"
+            className={`${FIELD_CLASSES} px-3`}
           >
             {[2, 3, 4, 5].map((n) => (
               <option key={n} value={n}>

@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
-import Anthropic from "@anthropic-ai/sdk";
-import { searchCoffeeShops } from "@/lib/places";
+import { isCapacityError } from "@/lib/errors";
+import { placeDetails, searchCoffeeShops } from "@/lib/places";
 import { walkingRoute } from "@/lib/routes";
 import { curateCrawl } from "@/lib/curate";
 import type { CrawlItinerary, CrawlRequest, ItineraryStop } from "@/lib/types";
@@ -65,16 +65,7 @@ export async function POST(request: Request) {
     );
 
     const stops: ItineraryStop[] = ordered.map(({ curated: c, place }, i) => ({
-      placeId: place.placeId,
-      name: place.name,
-      address: place.address,
-      lat: place.lat,
-      lng: place.lng,
-      rating: place.rating,
-      ratingCount: place.ratingCount,
-      priceLevel: place.priceLevel,
-      hours: place.hours,
-      googleMapsUri: place.googleMapsUri,
+      ...placeDetails(place),
       blurb: c.blurb,
       orderSuggestion: c.orderSuggestion,
       nerdNotes: c.nerdNotes || undefined,
@@ -99,14 +90,11 @@ export async function POST(request: Request) {
     // Claude was overloaded or rate-limited even after the SDK's retries.
     // That is worth telling the user apart from a real failure, since trying
     // again shortly usually works.
-    if (error instanceof Anthropic.APIError) {
-      const status = error.status ?? 0;
-      if (status === 429 || status >= 500) {
-        return NextResponse.json(
-          { error: "Claude is busy right now. Wait a moment and try again." },
-          { status: 503 },
-        );
-      }
+    if (isCapacityError(error)) {
+      return NextResponse.json(
+        { error: "Claude is busy right now. Wait a moment and try again." },
+        { status: 503 },
+      );
     }
 
     // Upstream errors can carry API keys and raw provider payloads, so only

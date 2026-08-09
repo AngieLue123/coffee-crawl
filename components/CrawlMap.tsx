@@ -76,38 +76,36 @@ export default function CrawlMap({
           />
         )}
 
-        {stops.map((stop, i) =>
-          mapId ? (
-            <AdvancedMarker
-              key={stop.placeId}
-              position={{ lat: stop.lat, lng: stop.lng }}
-              title={stop.name}
-              onClick={() => onSelectStop(stop.placeId)}
-            >
+        {stops.map((stop, i) => {
+          const shared = {
+            position: { lat: stop.lat, lng: stop.lng },
+            title: stop.name,
+            onClick: () => onSelectStop(stop.placeId),
+          };
+          const isActive = activeStopId === stop.placeId;
+
+          return mapId ? (
+            <AdvancedMarker key={stop.placeId} {...shared}>
               <Pin
-                background={
-                  activeStopId === stop.placeId ? "#78350f" : "#b45309"
-                }
+                background={isActive ? "#78350f" : "#b45309"}
                 borderColor="#451a03"
                 glyphColor="#fffbeb"
                 glyph={String(i + 1)}
-                scale={activeStopId === stop.placeId ? 1.3 : 1.1}
+                scale={isActive ? 1.3 : 1.1}
               />
             </AdvancedMarker>
           ) : (
             <Marker
               key={stop.placeId}
-              position={{ lat: stop.lat, lng: stop.lng }}
-              title={stop.name}
-              onClick={() => onSelectStop(stop.placeId)}
+              {...shared}
               label={{
                 text: String(i + 1),
                 color: "#fffbeb",
                 fontWeight: "600",
               }}
             />
-          ),
-        )}
+          );
+        })}
       </Map>
     </APIProvider>
   );

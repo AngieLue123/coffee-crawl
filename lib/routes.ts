@@ -1,3 +1,5 @@
+import { googleMapsPost } from "./googleApi";
+
 const ROUTES_URL = "https://routes.googleapis.com/directions/v2:computeRoutes";
 
 const FIELD_MASK = [
@@ -50,32 +52,20 @@ export async function walkingRoute(
     return { legs: [], totalMinutes: 0, totalMeters: 0 };
   }
 
-  const apiKey = process.env.GOOGLE_MAPS_SERVER_KEY;
-  if (!apiKey) throw new Error("GOOGLE_MAPS_SERVER_KEY is not set");
-
-  const res = await fetch(ROUTES_URL, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      "X-Goog-Api-Key": apiKey,
-      "X-Goog-FieldMask": FIELD_MASK,
-    },
-    body: JSON.stringify({
+  const data = await googleMapsPost<ComputeRoutesResponse>(
+    ROUTES_URL,
+    FIELD_MASK,
+    {
       origin: waypoint(stops[0]),
       destination: waypoint(stops[stops.length - 1]),
       intermediates: stops.slice(1, -1).map(waypoint),
       travelMode: "WALK",
       languageCode: "en-US",
       units: "IMPERIAL",
-    }),
-  });
+    },
+    "Routes computeRoutes",
+  );
 
-  if (!res.ok) {
-    const body = await res.text();
-    throw new Error(`Routes computeRoutes failed (${res.status}): ${body}`);
-  }
-
-  const data = (await res.json()) as ComputeRoutesResponse;
   const route = data.routes?.[0];
   if (!route) return { legs: [], totalMinutes: 0, totalMeters: 0 };
 

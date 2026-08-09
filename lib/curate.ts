@@ -1,4 +1,5 @@
 import Anthropic from "@anthropic-ai/sdk";
+import { isCapacityError } from "./errors";
 import type { CoffeeCandidate } from "./types";
 
 // Overload (529) and rate-limit (429) responses are common enough on a
@@ -52,13 +53,6 @@ Write with specifics, not adjectives. Each blurb is one or two sentences on what
 
 const PRIMARY_MODEL = "claude-opus-5";
 const FALLBACK_MODEL = "claude-sonnet-5";
-
-/** Overloaded or rate-limited — the same request may well succeed elsewhere. */
-function isCapacityError(error: unknown): boolean {
-  if (!(error instanceof Anthropic.APIError)) return false;
-  const status = error.status ?? 0;
-  return status === 429 || status >= 500;
-}
 
 export async function curateCrawl(
   candidates: CoffeeCandidate[],
