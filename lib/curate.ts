@@ -1,4 +1,5 @@
 import Anthropic from "@anthropic-ai/sdk";
+import { describe } from "./errors";
 import type { CoffeeCandidate } from "./types";
 
 // Overload (529) and rate-limit (429) responses are common enough on a
@@ -111,10 +112,9 @@ ${JSON.stringify(catalog, null, 2)}`,
     });
   } catch (error) {
     if (!isCapacityError(error)) throw error;
-    const status =
-      error instanceof Anthropic.APIError ? error.status : "unknown";
     console.warn(
-      `${PRIMARY_MODEL} unavailable (${status}); retrying on ${FALLBACK_MODEL}`,
+      `${PRIMARY_MODEL} unavailable; retrying on ${FALLBACK_MODEL}`,
+      error,
     );
     response = await anthropic.beta.messages.create({
       ...request,
@@ -126,10 +126,65 @@ ${JSON.stringify(catalog, null, 2)}`,
     throw new Error("The itinerary request was declined by the model.");
   }
 
-  const text = response.content.find((b) => b.type === "text");
-  if (!text || text.type !== "text") {
-    throw new Error("No itinerary text returned.");
+  // A truncated response is still valid JSON-schema output up to the cut, so
+  // it fails later as a parse error unless it is named here.
+  if (response.stop_reason === "max_tokens") {
+    throw new Error(
+      "The itinerary was cut off before it finished; try fewer stops.",
+    );
   }
 
-  return JSON.parse(text.text) as CuratedCrawl;
+  const text = response.content.find((b) => b.type === "text");
+  if (!text || text.type !== "text") {
+    throw new Error(
+      `No itinerary text returned (stop_reason: ${response.stop_reason ?? "none"}).`,
+    );
+  }
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text.text);
+  } catch (error) {
+    throw new Error(`Itinerary JSON could not be parsed: ${describe(error)}`, {
+      cause: error,
+    });
+  }
+
+  return assertCuratedCrawl(parsed);
+}
+
+function isCuratedStop(value: unknown): value is CuratedStop {
+  if (typeof value !== "object" || value === null) return false;
+  const stop = value as Record<string, unknown>;
+  return (
+    typeof stop.placeId === "string" &&
+    typeof stop.blurb === "string" &&
+    typeof stop.orderSuggestion === "string" &&
+    (stop.nerdNotes === undefined || typeof stop.nerdNotes === "string")
+  );
+}
+
+/**
+ * The schema is enforced server-side, but the parsed value is still `any` at
+ * runtime; check it here so a malformed crawl fails with a clear message
+ * instead of surfacing as undefined fields in the UI.
+ */
+function assertCuratedCrawl(value: unknown): CuratedCrawl {
+  if (typeof value !== "object" || value === null) {
+    throw new Error("Itinerary JSON was not an object.");
+  }
+
+  const crawl = value as Record<string, unknown>;
+  if (typeof crawl.title !== "string" || typeof crawl.intro !== "string") {
+    throw new Error("Itinerary JSON is missing its title or intro.");
+  }
+  if (!Array.isArray(crawl.stops) || !crawl.stops.every(isCuratedStop)) {
+    throw new Error("Itinerary JSON contains malformed stops.");
+  }
+
+  return {
+    title: crawl.title,
+    intro: crawl.intro,
+    stops: crawl.stops,
+  };
 }

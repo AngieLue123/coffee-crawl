@@ -1,4 +1,7 @@
+import { describe, UpstreamServiceError } from "./errors";
 import type { CoffeeCandidate } from "./types";
+
+const SERVICE = "Google Places";
 
 const PLACES_SEARCH_URL = "https://places.googleapis.com/v1/places:searchText";
 
@@ -42,46 +45,74 @@ export async function searchCoffeeShops(
   const apiKey = process.env.GOOGLE_MAPS_SERVER_KEY;
   if (!apiKey) throw new Error("GOOGLE_MAPS_SERVER_KEY is not set");
 
-  const res = await fetch(PLACES_SEARCH_URL, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      "X-Goog-Api-Key": apiKey,
-      "X-Goog-FieldMask": FIELD_MASK,
-    },
-    body: JSON.stringify({
-      textQuery: `specialty coffee roaster or cafe in ${neighborhood}, ${city}`,
-      pageSize: 15,
-    }),
-  });
-
-  if (!res.ok) {
-    const body = await res.text();
-    throw new Error(`Places text search failed (${res.status}): ${body}`);
+  let res: Response;
+  try {
+    res = await fetch(PLACES_SEARCH_URL, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Goog-Api-Key": apiKey,
+        "X-Goog-FieldMask": FIELD_MASK,
+      },
+      body: JSON.stringify({
+        textQuery: `specialty coffee roaster or cafe in ${neighborhood}, ${city}`,
+        pageSize: 15,
+      }),
+    });
+  } catch (error) {
+    throw new UpstreamServiceError(
+      SERVICE,
+      `Places text search could not be reached: ${describe(error)}`,
+      { cause: error },
+    );
   }
 
-  const data = (await res.json()) as PlacesTextSearchResponse;
+  if (!res.ok) {
+    const body = await res.text().catch(() => "<unreadable body>");
+    throw new UpstreamServiceError(
+      SERVICE,
+      `Places text search failed (${res.status}): ${body}`,
+      { status: res.status },
+    );
+  }
 
-  return (data.places ?? [])
-    .filter((p) => p.location && p.displayName)
-    .map((p) => ({
-      placeId: p.id,
-      name: p.displayName!.text,
-      address: p.formattedAddress ?? "",
-      lat: p.location!.latitude,
-      lng: p.location!.longitude,
-      rating: p.rating,
-      ratingCount: p.userRatingCount,
-      priceLevel: p.priceLevel,
-      openNow: p.currentOpeningHours?.openNow,
-      hours: p.regularOpeningHours?.weekdayDescriptions,
-      editorialSummary: p.editorialSummary?.text,
-      // Review text is the "coffee nerd signal" source: single-origin,
-      // pour-over, roaster mentions etc. get surfaced to the ranking model.
-      reviewSnippets: (p.reviews ?? [])
-        .map((r) => r.text?.text?.slice(0, 300) ?? "")
-        .filter(Boolean)
-        .slice(0, 4),
-      googleMapsUri: p.googleMapsUri,
-    }));
+  let data: PlacesTextSearchResponse;
+  try {
+    data = (await res.json()) as PlacesTextSearchResponse;
+  } catch (error) {
+    throw new UpstreamServiceError(
+      SERVICE,
+      `Places text search returned a non-JSON body: ${describe(error)}`,
+      { status: res.status, cause: error },
+    );
+  }
+
+  const places = data.places ?? [];
+  const usable = places.filter((p) => p.location && p.displayName);
+  if (usable.length < places.length) {
+    console.warn(
+      `Dropped ${places.length - usable.length} place(s) missing a name or coordinates`,
+    );
+  }
+
+  return usable.map((p) => ({
+    placeId: p.id,
+    name: p.displayName!.text,
+    address: p.formattedAddress ?? "",
+    lat: p.location!.latitude,
+    lng: p.location!.longitude,
+    rating: p.rating,
+    ratingCount: p.userRatingCount,
+    priceLevel: p.priceLevel,
+    openNow: p.currentOpeningHours?.openNow,
+    hours: p.regularOpeningHours?.weekdayDescriptions,
+    editorialSummary: p.editorialSummary?.text,
+    // Review text is the "coffee nerd signal" source: single-origin,
+    // pour-over, roaster mentions etc. get surfaced to the ranking model.
+    reviewSnippets: (p.reviews ?? [])
+      .map((r) => r.text?.text?.slice(0, 300) ?? "")
+      .filter(Boolean)
+      .slice(0, 4),
+    googleMapsUri: p.googleMapsUri,
+  }));
 }
