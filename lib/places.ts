@@ -82,6 +82,9 @@ export async function searchCoffeeShops(
         .map((r) => r.text?.text?.slice(0, 300) ?? "")
         .filter(Boolean)
         .slice(0, 4),
-      googleMapsUri: p.googleMapsUri,
+      // Rendered as an href, so accept https URLs only.
+      googleMapsUri: p.googleMapsUri?.startsWith("https://")
+        ? p.googleMapsUri
+        : undefined,
     }));
 }

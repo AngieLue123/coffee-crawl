@@ -3,30 +3,77 @@ import Anthropic from "@anthropic-ai/sdk";
 import { searchCoffeeShops } from "@/lib/places";
 import { walkingRoute } from "@/lib/routes";
 import { curateCrawl } from "@/lib/curate";
+import { checkRateLimit, clientKey } from "@/lib/rate-limit";
+import {
+  MAX_PLACE_NAME_LENGTH,
+  cleanPlaceName,
+  clampStopCount,
+} from "@/lib/validation";
 import type { CrawlItinerary, CrawlRequest, ItineraryStop } from "@/lib/types";
+
+// The route fans out to paid APIs, so refuse bodies large enough to be abuse.
+const MAX_BODY_BYTES = 4_000;
 
 // Places + Claude curation + Routes runs ~20s warm, but has been measured near
 // 120s on a cold start. 300s is the default ceiling on every Vercel plan.
 export const maxDuration = 300;
 
 export async function POST(request: Request) {
+  const limit = checkRateLimit(clientKey(request));
+  if (!limit.allowed) {
+    return NextResponse.json(
+      { error: "Too many crawl requests. Try again in a moment." },
+      {
+        status: 429,
+        headers: { "Retry-After": String(limit.retryAfterSeconds) },
+      },
+    );
+  }
+
+  const raw = await request.text();
+  if (raw.length > MAX_BODY_BYTES) {
+    return NextResponse.json({ error: "Request body too large." }, { status: 413 });
+  }
+
   let body: CrawlRequest;
   try {
-    body = (await request.json()) as CrawlRequest;
+    body = JSON.parse(raw) as CrawlRequest;
   } catch {
     return NextResponse.json({ error: "Invalid JSON body." }, { status: 400 });
   }
 
-  const neighborhood = body.neighborhood?.trim();
+  if (typeof body !== "object" || body === null || Array.isArray(body)) {
+    return NextResponse.json({ error: "Invalid JSON body." }, { status: 400 });
+  }
+
+  const neighborhood = cleanPlaceName(body.neighborhood);
   if (!neighborhood) {
     return NextResponse.json(
-      { error: "A starting neighborhood is required." },
+      {
+        error: `A starting neighborhood is required (up to ${MAX_PLACE_NAME_LENGTH} characters).`,
+      },
       { status: 400 },
     );
   }
 
-  const city = body.city?.trim() || "San Francisco, CA";
-  const stopCount = Math.min(Math.max(body.stopCount ?? 3, 2), 5);
+  const cleanedCity = cleanPlaceName(body.city);
+  if (body.city !== undefined && !cleanedCity) {
+    return NextResponse.json(
+      {
+        error: `city must be a string of up to ${MAX_PLACE_NAME_LENGTH} characters.`,
+      },
+      { status: 400 },
+    );
+  }
+  const city = cleanedCity ?? "San Francisco, CA";
+
+  const stopCount = clampStopCount(body.stopCount);
+  if (stopCount === undefined) {
+    return NextResponse.json(
+      { error: "stopCount must be an integer between 2 and 5." },
+      { status: 400 },
+    );
+  }
 
   try {
     const candidates = await searchCoffeeShops(neighborhood, city);
