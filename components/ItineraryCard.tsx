@@ -13,11 +13,19 @@ function metersToMiles(meters: number): string {
   return `${(meters / 1609.34).toFixed(1)} mi`;
 }
 
+// The cafes are in San Francisco, so "today" is today there, not wherever the
+// browser happens to be.
+const CITY_TIME_ZONE = "America/Los_Angeles";
+
 function todayHours(hours?: string[]): string | undefined {
   if (!hours?.length) return undefined;
-  // weekdayDescriptions start on Monday; JS getDay() starts on Sunday.
-  const index = (new Date().getDay() + 6) % 7;
-  return hours[index];
+  // Each description is prefixed with its own day name, so matching on that is
+  // safe regardless of which day the list starts on.
+  const today = new Intl.DateTimeFormat("en-US", {
+    weekday: "long",
+    timeZone: CITY_TIME_ZONE,
+  }).format(new Date());
+  return hours.find((h) => h.startsWith(today));
 }
 
 interface ItineraryCardProps {
@@ -50,11 +58,20 @@ export default function ItineraryCard({
         </div>
       )}
 
-      <button
-        type="button"
+      {/* A button cannot contain the Maps link, so the card is a container with
+          its own keyboard affordance instead. */}
+      <div
+        role="button"
+        tabIndex={0}
         onClick={onSelect}
-        aria-current={isActive}
-        className={`w-full rounded-2xl border p-5 text-left transition ${
+        onKeyDown={(e) => {
+          if (e.key === "Enter" || e.key === " ") {
+            e.preventDefault();
+            onSelect();
+          }
+        }}
+        aria-current={isActive ? "step" : undefined}
+        className={`w-full cursor-pointer rounded-2xl border p-5 text-left transition focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-700 ${
           isActive
             ? "border-amber-700 bg-amber-50 shadow-sm dark:border-amber-600 dark:bg-amber-950/40"
             : "border-stone-200 bg-white hover:border-stone-300 dark:border-stone-800 dark:bg-stone-900 dark:hover:border-stone-700"
@@ -105,6 +122,7 @@ export default function ItineraryCard({
                   target="_blank"
                   rel="noopener noreferrer"
                   onClick={(e) => e.stopPropagation()}
+                  aria-label={`Open ${stop.name} in Google Maps`}
                   className="shrink-0 text-amber-800 underline underline-offset-2 dark:text-amber-500"
                 >
                   Maps
@@ -113,7 +131,7 @@ export default function ItineraryCard({
             </div>
           </div>
         </div>
-      </button>
+      </div>
     </div>
   );
 }

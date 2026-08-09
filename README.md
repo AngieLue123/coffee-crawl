@@ -17,13 +17,19 @@ Maps browser key:
 2. **Claude** (`lib/curate.ts`) picks and orders the stops and writes the copy.
    It runs `claude-opus-5` with adaptive thinking and a JSON schema via
    `output_config.format`, so the response is guaranteed-parseable and each stop
-   carries back the `placeId` it was chosen from.
+   carries back the `placeId` it was chosen from. When Opus is overloaded or
+   rate-limited the same request is retried on `claude-sonnet-5`; set
+   `CRAWL_MODEL` / `CRAWL_FALLBACK_MODEL` to override either.
 3. **Google Routes API** (`lib/routes.ts`) computes the walking route through
    the chosen stops in order, returning per-leg times plus an encoded polyline
    that the map draws directly.
 
 Stops whose `placeId` doesn't match a real candidate are dropped rather than
-rendered, so a hallucinated stop can never reach the map.
+rendered, so a hallucinated stop can never reach the map; repeats and any stops
+beyond the requested count are dropped for the same reason.
+
+Only Places is load-bearing. If Routes fails, the crawl is still served without
+walking times or a polyline rather than failing the request.
 
 ## Setup
 
@@ -66,6 +72,10 @@ bulk of it and runs at `effort: "low"` in `lib/curate.ts` — raising it to
 
 `maxDuration` on the route is 300s, which is the default and the ceiling on
 every Vercel plan, so there is generous headroom over the ~20s typical case.
+The Google calls each abort after 10s and the Anthropic client is capped at 60s
+per attempt, so a hung upstream can't hold the function for the full 300s — but
+note that a sustained Opus overload still means five retries plus a Sonnet
+fallback before the user sees the 503.
 
 Note that `next dev` can be much slower and can even fail a request outright
 while Turbopack is recompiling a route you just edited — the compile starves the

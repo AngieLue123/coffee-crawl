@@ -1,3 +1,5 @@
+import { UPSTREAM_TIMEOUT_MS, UpstreamError } from "./upstream";
+
 const ROUTES_URL = "https://routes.googleapis.com/directions/v2:computeRoutes";
 
 const FIELD_MASK = [
@@ -65,14 +67,12 @@ export async function walkingRoute(
       destination: waypoint(stops[stops.length - 1]),
       intermediates: stops.slice(1, -1).map(waypoint),
       travelMode: "WALK",
-      languageCode: "en-US",
-      units: "IMPERIAL",
     }),
+    signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
   });
 
   if (!res.ok) {
-    const body = await res.text();
-    throw new Error(`Routes computeRoutes failed (${res.status}): ${body}`);
+    throw new UpstreamError("Routes computeRoutes", res.status, await res.text());
   }
 
   const data = (await res.json()) as ComputeRoutesResponse;

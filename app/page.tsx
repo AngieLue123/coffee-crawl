@@ -3,7 +3,10 @@
 import { useState } from "react";
 import CrawlMap from "@/components/CrawlMap";
 import ItineraryCard from "@/components/ItineraryCard";
-import type { CrawlItinerary } from "@/lib/types";
+import type { CrawlItinerary, ItineraryStop } from "@/lib/types";
+
+// Stable identity so the map's fit-to-bounds effect doesn't re-run per render.
+const NO_STOPS: ItineraryStop[] = [];
 
 const SUGGESTIONS = [
   "Russian Hill",
@@ -36,8 +39,12 @@ export default function Home() {
         body: JSON.stringify({ neighborhood: area, stopCount }),
       });
 
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error ?? "Something went wrong.");
+      // A gateway timeout or proxy error page isn't JSON, so don't assume it.
+      const data = await res.json().catch(() => null);
+      if (!res.ok) {
+        throw new Error(data?.error ?? `Request failed (${res.status}).`);
+      }
+      if (!data) throw new Error("Received an unreadable response.");
 
       setItinerary(data as CrawlItinerary);
     } catch (err) {
@@ -72,6 +79,8 @@ export default function Home() {
           value={neighborhood}
           onChange={(e) => setNeighborhood(e.target.value)}
           placeholder="Starting area, e.g. Russian Hill"
+          maxLength={100}
+          aria-label="Starting neighborhood"
           className="min-w-64 flex-1 rounded-xl border border-stone-300 bg-white px-4 py-3 text-stone-900 outline-none placeholder:text-stone-400 focus:border-amber-700 dark:border-stone-700 dark:bg-stone-900 dark:text-stone-100"
         />
 
@@ -140,8 +149,9 @@ export default function Home() {
                   {itinerary.intro}
                 </p>
                 <p className="mt-2 text-xs text-stone-500 dark:text-stone-500">
-                  {itinerary.stops.length} stops · {itinerary.totalWalkMinutes}{" "}
-                  min total walking
+                  {itinerary.stops.length} stops
+                  {itinerary.totalWalkMinutes > 0 &&
+                    ` · ${itinerary.totalWalkMinutes} min total walking`}
                 </p>
               </div>
 
@@ -160,7 +170,7 @@ export default function Home() {
 
         <section className="order-1 h-[420px] lg:sticky lg:top-6 lg:order-2 lg:h-[calc(100vh-6rem)]">
           <CrawlMap
-            stops={itinerary?.stops ?? []}
+            stops={itinerary?.stops ?? NO_STOPS}
             polyline={itinerary?.polyline}
             activeStopId={activeStopId}
             onSelectStop={setActiveStopId}

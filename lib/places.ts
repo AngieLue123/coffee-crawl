@@ -1,4 +1,5 @@
 import type { CoffeeCandidate } from "./types";
+import { UPSTREAM_TIMEOUT_MS, UpstreamError } from "./upstream";
 
 const PLACES_SEARCH_URL = "https://places.googleapis.com/v1/places:searchText";
 
@@ -53,11 +54,11 @@ export async function searchCoffeeShops(
       textQuery: `specialty coffee roaster or cafe in ${neighborhood}, ${city}`,
       pageSize: 15,
     }),
+    signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
   });
 
   if (!res.ok) {
-    const body = await res.text();
-    throw new Error(`Places text search failed (${res.status}): ${body}`);
+    throw new UpstreamError("Places text search", res.status, await res.text());
   }
 
   const data = (await res.json()) as PlacesTextSearchResponse;
