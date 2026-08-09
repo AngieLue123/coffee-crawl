@@ -3,6 +3,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import { searchCoffeeShops } from "@/lib/places";
 import { walkingRoute } from "@/lib/routes";
 import { curateCrawl } from "@/lib/curate";
+import { UpstreamServiceError } from "@/lib/errors";
 import type { CrawlItinerary, CrawlRequest, ItineraryStop } from "@/lib/types";
 
 // Places + Claude curation + Routes runs ~20s warm, but has been measured near
@@ -52,6 +53,13 @@ export async function POST(request: Request) {
       .filter((s): s is { curated: typeof s.curated; place: NonNullable<typeof s.place> } =>
         Boolean(s.place),
       );
+
+    const dropped = curated.stops.length - ordered.length;
+    if (dropped > 0) {
+      console.warn(
+        `Dropped ${dropped} curated stop(s) whose placeId matched no candidate`,
+      );
+    }
 
     if (ordered.length < 2) {
       return NextResponse.json(
@@ -107,6 +115,21 @@ export async function POST(request: Request) {
           { status: 503 },
         );
       }
+    }
+
+    // A Google failure is upstream of us, so report it as a bad gateway and
+    // name the service rather than presenting it as a bug in this app.
+    if (error instanceof UpstreamServiceError) {
+      const retryable =
+        !error.status || error.status === 429 || error.status >= 500;
+      return NextResponse.json(
+        {
+          error: retryable
+            ? `${error.service} is unavailable right now. Please try again.`
+            : `${error.service} rejected the request for ${neighborhood}.`,
+        },
+        { status: 502 },
+      );
     }
 
     // Upstream errors can carry API keys and raw provider payloads, so only

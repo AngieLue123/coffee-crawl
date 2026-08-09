@@ -36,8 +36,18 @@ export default function Home() {
         body: JSON.stringify({ neighborhood: area, stopCount }),
       });
 
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error ?? "Something went wrong.");
+      // Gateway timeouts and crashes return HTML, so a failed parse must not
+      // shadow the status with a JSON syntax error.
+      const data = await res.json().catch(() => null);
+
+      if (!res.ok) {
+        throw new Error(
+          data?.error ?? `Request failed (${res.status}). Please try again.`,
+        );
+      }
+      if (!data) {
+        throw new Error("The server returned an unreadable response.");
+      }
 
       setItinerary(data as CrawlItinerary);
     } catch (err) {

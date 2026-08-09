@@ -1,3 +1,7 @@
+import { describe, UpstreamServiceError } from "./errors";
+
+const SERVICE = "Google Routes";
+
 const ROUTES_URL = "https://routes.googleapis.com/directions/v2:computeRoutes";
 
 const FIELD_MASK = [
@@ -32,7 +36,12 @@ interface ComputeRoutesResponse {
 /** Durations come back as protobuf strings like "372s". */
 function parseSeconds(duration: string | undefined): number {
   if (!duration) return 0;
-  return Number.parseFloat(duration.replace("s", "")) || 0;
+  const seconds = Number.parseFloat(duration.replace("s", ""));
+  if (!Number.isFinite(seconds)) {
+    console.warn(`Unparseable duration from Routes API: ${duration}`);
+    return 0;
+  }
+  return seconds;
 }
 
 const waypoint = (p: { lat: number; lng: number }) => ({
@@ -53,36 +62,73 @@ export async function walkingRoute(
   const apiKey = process.env.GOOGLE_MAPS_SERVER_KEY;
   if (!apiKey) throw new Error("GOOGLE_MAPS_SERVER_KEY is not set");
 
-  const res = await fetch(ROUTES_URL, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      "X-Goog-Api-Key": apiKey,
-      "X-Goog-FieldMask": FIELD_MASK,
-    },
-    body: JSON.stringify({
-      origin: waypoint(stops[0]),
-      destination: waypoint(stops[stops.length - 1]),
-      intermediates: stops.slice(1, -1).map(waypoint),
-      travelMode: "WALK",
-      languageCode: "en-US",
-      units: "IMPERIAL",
-    }),
-  });
-
-  if (!res.ok) {
-    const body = await res.text();
-    throw new Error(`Routes computeRoutes failed (${res.status}): ${body}`);
+  let res: Response;
+  try {
+    res = await fetch(ROUTES_URL, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Goog-Api-Key": apiKey,
+        "X-Goog-FieldMask": FIELD_MASK,
+      },
+      body: JSON.stringify({
+        origin: waypoint(stops[0]),
+        destination: waypoint(stops[stops.length - 1]),
+        intermediates: stops.slice(1, -1).map(waypoint),
+        travelMode: "WALK",
+        languageCode: "en-US",
+        units: "IMPERIAL",
+      }),
+    });
+  } catch (error) {
+    throw new UpstreamServiceError(
+      SERVICE,
+      `Routes computeRoutes could not be reached: ${describe(error)}`,
+      { cause: error },
+    );
   }
 
-  const data = (await res.json()) as ComputeRoutesResponse;
+  if (!res.ok) {
+    const body = await res.text().catch(() => "<unreadable body>");
+    throw new UpstreamServiceError(
+      SERVICE,
+      `Routes computeRoutes failed (${res.status}): ${body}`,
+      { status: res.status },
+    );
+  }
+
+  let data: ComputeRoutesResponse;
+  try {
+    data = (await res.json()) as ComputeRoutesResponse;
+  } catch (error) {
+    throw new UpstreamServiceError(
+      SERVICE,
+      `Routes computeRoutes returned a non-JSON body: ${describe(error)}`,
+      { status: res.status, cause: error },
+    );
+  }
+
+  // An empty routes array means no walkable path was found. Returning zeroed
+  // totals here would render as a crawl with no walking at all.
   const route = data.routes?.[0];
-  if (!route) return { legs: [], totalMinutes: 0, totalMeters: 0 };
+  if (!route) {
+    throw new UpstreamServiceError(
+      SERVICE,
+      "Routes computeRoutes returned no walking route for these stops.",
+      { status: res.status },
+    );
+  }
 
   const legs: WalkingLeg[] = (route.legs ?? []).map((leg) => ({
     minutes: Math.round(parseSeconds(leg.duration) / 60),
     meters: leg.distanceMeters ?? 0,
   }));
+
+  if (legs.length !== stops.length - 1) {
+    console.warn(
+      `Routes API returned ${legs.length} leg(s) for ${stops.length} stops; some walking times will be missing`,
+    );
+  }
 
   return {
     legs,

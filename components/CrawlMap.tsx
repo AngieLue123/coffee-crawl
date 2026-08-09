@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import {
   APIProvider,
   AdvancedMarker,
@@ -45,6 +45,7 @@ export default function CrawlMap({
   // map reports an auth error and silently drops every marker, so fall back to
   // classic markers instead of passing a placeholder id.
   const mapId = process.env.NEXT_PUBLIC_GOOGLE_MAPS_MAP_ID || undefined;
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   if (!apiKey) {
     return (
@@ -54,8 +55,24 @@ export default function CrawlMap({
     );
   }
 
+  // Without this the SDK only logs to the console and leaves a blank panel.
+  if (loadError) {
+    return (
+      <div className="flex h-full items-center justify-center rounded-2xl bg-stone-100 p-8 text-center text-sm text-stone-500 dark:bg-stone-900 dark:text-stone-400">
+        The map could not be loaded ({loadError}). Check
+        NEXT_PUBLIC_GOOGLE_MAPS_BROWSER_KEY and its referrer restrictions.
+      </div>
+    );
+  }
+
   return (
-    <APIProvider apiKey={apiKey}>
+    <APIProvider
+      apiKey={apiKey}
+      onError={(error) => {
+        console.error("Google Maps failed to load:", error);
+        setLoadError(error instanceof Error ? error.message : String(error));
+      }}
+    >
       <Map
         mapId={mapId}
         defaultCenter={SF_CENTER}
