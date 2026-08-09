@@ -57,6 +57,17 @@ So `CrawlMap` treats the Map ID as opt-in: set it and you get styled numbered
 pins via `AdvancedMarker`; leave it blank and the map falls back to classic
 `Marker` pins, which need no Map ID. Both paths draw the route polyline.
 
+## Tests
+
+Vitest covers the three service modules and the API route, all with mocked
+`fetch` and a mocked Anthropic client, so no test hits a network or needs a key.
+
+```bash
+npm test              # run once
+npm run test:watch
+npm run test:coverage # text + html report under coverage/
+```
+
 ## Performance
 
 A full crawl request takes **16–20 seconds** against a production build: Places
